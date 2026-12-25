@@ -13,6 +13,7 @@ from app.routers.imports import _pending_file_path
 from app.security import create_access_token, rate_limiter
 from app.services.gemini_service import (
     _classify_gemini_error,
+    _validate_ai_response,
     build_sanitized_financial_context,
     generate_assistant_reply,
 )
@@ -191,3 +192,38 @@ def test_gemini_error_classification_and_sanitized_context_and_fallback(client):
     finally:
         db.close()
         get_settings.cache_clear()
+
+
+def test_ai_response_validation_data_reset_and_budget_edge_cases(client):
+    # Response validator masks echoed key, strips control chars, and enforces 8000 char bound
+    long_resp = "ok\x00\x07 secret-key-xyz " + ("a" * 9000)
+    cleaned = _validate_ai_response(long_resp, "secret-key-xyz")
+    assert "\x00" not in cleaned
+    assert "\x07" not in cleaned
+    assert "secret-key-xyz" not in cleaned
+    assert "[REDACTED_KEY]" in cleaned
+    assert len(cleaned) == 8000
+
+    # Data reset removes pending CSV files inside isolated temp pending_imports dir (never backend/data)
+    headers, _ = register_and_get_headers(client, "reset@example.com", "ResetPass123")
+    imp = client.post(
+        "/api/v1/imports/preview",
+        headers=headers,
+        files={"file": ("r.csv", b"Date,Description,Amount,Type\n2026-11-01,Test,100,D\n", "text/csv")},
+    )
+    assert imp.status_code == 200
+    pending_path = _pending_file_path(imp.json()["import_id"])
+    assert "backend\\data" not in str(pending_path)
+    assert pending_path.exists()
+    assert client.post("/api/v1/auth/data/reset", headers=headers).status_code == 200
+    assert not pending_path.exists()
+
+    # Budget invalid month format rejected with 422; update + delete succeed
+    bad_b = client.put("/api/v1/budgets", headers=headers, json={"month": "2026-13", "category": "TOTAL", "limit_amount": 5000})
+    assert bad_b.status_code == 422
+    b1 = client.put("/api/v1/budgets", headers=headers, json={"month": "2026-11", "category": "TOTAL", "limit_amount": 5000})
+    assert b1.status_code == 200
+    b2 = client.put("/api/v1/budgets", headers=headers, json={"month": "2026-11", "category": "TOTAL", "limit_amount": 7500})
+    assert b2.status_code == 200 and b2.json()["limit_amount"] == 7500.0
+    assert client.delete(f"/api/v1/budgets/{b2.json()['id']}", headers=headers).status_code == 200
+    assert client.delete(f"/api/v1/budgets/{b2.json()['id']}", headers=headers).status_code == 404

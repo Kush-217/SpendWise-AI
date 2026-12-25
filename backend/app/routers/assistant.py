@@ -26,8 +26,10 @@ def assistant_status(current_user: User = Depends(get_current_user)):
         "ai_insights_enabled": current_user.ai_insights_enabled,
         "suggested_prompts": SUGGESTED_PROMPTS,
         "privacy_note": (
-            "Only aggregated financial metrics are used to answer questions. "
-            "Account numbers, bank reference IDs, emails, and raw credentials are never shared."
+            "When Gemini is configured, SpendWise AI sends aggregated metrics plus up to 20 active subscriptions, "
+            "8 largest debits (date, category, amount, and redacted merchant name), and up to 6 recent chat snippets "
+            "with emails/UPI IDs, PAN-like tokens, and 6+ digit numbers masked. Account numbers, bank references, "
+            "raw narrations, notes, emails, and credentials are never shared."
         ),
     }
 

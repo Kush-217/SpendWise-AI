@@ -35,7 +35,7 @@ const FEATURES = [
   {
     icon: Sparkles,
     title: 'Context-Aware AI Assistant',
-    desc: 'Powered by Google Gemini using strictly aggregated metrics from your database, with a seamless offline analytics fallback.',
+    desc: 'Optional Google Gemini Q&A using summarized metrics, redacted recent chat snippets, and top merchants/subscriptions — with an offline local fallback.',
   },
   {
     icon: FileBarChart2,

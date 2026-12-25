@@ -15,7 +15,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.config import DEFAULT_DATA_DIR, get_settings
+from app.config import get_settings
 from app.database import get_db
 from app.models import ImportHistory, Transaction, User
 from app.schemas import (
@@ -40,7 +40,9 @@ from app.services.subscription_detector import detect_subscriptions_for_user
 
 router = APIRouter(prefix="/imports", tags=["CSV Import"])
 
-PENDING_DIR = DEFAULT_DATA_DIR / "pending_imports"
+def _get_pending_dir() -> Path:
+    return get_settings().pending_dir_path
+
 
 # Per-user in-process lock prevents concurrent CSV confirms from racing duplicate checks
 _USER_IMPORT_LOCKS_GUARD = Lock()
@@ -56,9 +58,10 @@ def _pending_file_path(import_id: str) -> Path:
     # Strict UUID-safe filename validation to block path traversal
     if not re.fullmatch(r"[0-9a-fA-F\-]{36}", import_id):
         raise HTTPException(status_code=400, detail="Invalid import identifier.")
-    PENDING_DIR.mkdir(parents=True, exist_ok=True)
-    resolved = (PENDING_DIR / f"{import_id}.csv").resolve()
-    if PENDING_DIR.resolve() not in resolved.parents:
+    pending_dir = _get_pending_dir()
+    pending_dir.mkdir(parents=True, exist_ok=True)
+    resolved = (pending_dir / f"{import_id}.csv").resolve()
+    if pending_dir.resolve() not in resolved.parents:
         raise HTTPException(status_code=400, detail="Invalid file path.")
     return resolved
 
@@ -87,10 +90,11 @@ def _delete_pending_file(import_id: str) -> None:
 
 def _cleanup_stale_pending_files(max_age_seconds: int = 86400) -> None:
     """Remove abandoned pending CSV uploads older than max_age_seconds."""
-    if not PENDING_DIR.exists():
+    pending_dir = _get_pending_dir()
+    if not pending_dir.exists():
         return
     cutoff = time.time() - max_age_seconds
-    for f in PENDING_DIR.glob("*.csv"):
+    for f in pending_dir.glob("*.csv"):
         try:
             if f.stat().st_mtime < cutoff:
                 f.unlink()

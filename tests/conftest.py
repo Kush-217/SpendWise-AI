@@ -15,7 +15,9 @@ if str(BACKEND_DIR) not in sys.path:
 # Use isolated temp DB and deterministic secret for tests
 _TMP_DIR = tempfile.TemporaryDirectory()
 _TEST_DB_PATH = Path(_TMP_DIR.name) / "test_spendwise.db"
+_TEST_PENDING_DIR = Path(_TMP_DIR.name) / "pending_imports"
 os.environ["DATABASE_URL"] = f"sqlite:///{_TEST_DB_PATH.as_posix()}"
+os.environ["PENDING_IMPORTS_DIR"] = str(_TEST_PENDING_DIR)
 os.environ["SECRET_KEY"] = "test-secret-key-for-automated-suite-only-32chars"
 os.environ["GEMINI_API_KEY"] = ""
 os.environ["RATE_LIMIT_API_PER_MIN"] = "10000"

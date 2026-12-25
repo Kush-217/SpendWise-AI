@@ -267,6 +267,14 @@ def _answer_locally(question: str, ctx: Dict[str, Any]) -> str:
     )
 
 
+def _validate_ai_response(text: str, api_key: str) -> str:
+    """Sanitize and bound Gemini output before storing or returning to the client."""
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+", "", (text or "").strip())
+    if api_key and api_key.strip() and api_key.strip() in cleaned:
+        cleaned = cleaned.replace(api_key.strip(), "[REDACTED_KEY]")
+    return cleaned[:8000]
+
+
 def _classify_gemini_error(exc: Exception) -> str:
     """Return a concise, user-safe reason string without exposing API keys or tracebacks."""
     msg = str(exc).lower()
@@ -344,7 +352,7 @@ def generate_assistant_reply(
                 contents=prompt,
                 config=types.GenerateContentConfig(**config_kwargs),
             )
-            text = (response.text or "").strip()
+            text = _validate_ai_response(response.text or "", settings.gemini_api_key)
             if text:
                 return text, "gemini", model_name
 

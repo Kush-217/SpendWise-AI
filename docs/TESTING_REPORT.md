@@ -13,13 +13,13 @@ Command executed:
 
 | Metric | Value |
 |---|---|
-| Total Backend Tests | **33** |
-| Passed | **33** |
+| Total Backend Tests | **34** |
+| Passed | **34** |
 | Failed | **0** |
 | Skipped | **0** |
 | Warnings | **0** |
-| Line Coverage (`backend/app`) | **89%** (`2,430 / 2,725` statements) |
-| Duration | `40.09s` |
+| Line Coverage (`backend/app`) | **90%** (`2,461 / 2,739` statements) |
+| Duration | `86.14s` |
 
 ### Coverage by Module
 
@@ -35,18 +35,18 @@ Command executed:
 | `backend/app/routers/analytics.py` | 40 | 1 | 98% |
 | `backend/app/main.py` | 69 | 4 | 94% |
 | `backend/app/services/analytics_engine.py` | 187 | 12 | 94% |
-| `backend/app/config.py` | 68 | 5 | 93% |
+| `backend/app/config.py` | 74 | 6 | 92% |
 | `backend/app/services/categorizer.py` | 114 | 8 | 93% |
 | `backend/app/services/csv_parser.py` | 318 | 25 | 92% |
 | `backend/app/services/ml_engine.py` | 144 | 13 | 91% |
 | `backend/app/services/subscription_detector.py` | 130 | 14 | 89% |
 | `backend/app/security.py` | 85 | 11 | 87% |
-| `backend/app/routers/auth.py` | 104 | 15 | 86% |
-| `backend/app/routers/imports.py` | 199 | 30 | 85% |
+| `backend/app/routers/auth.py` | 104 | 4 | 96% |
+| `backend/app/routers/imports.py` | 202 | 29 | 86% |
 | `backend/app/services/report_service.py` | 172 | 31 | 82% |
 | `backend/app/routers/transactions.py` | 168 | 49 | 71% |
-| `backend/app/routers/budgets.py` | 96 | 29 | 70% |
-| `backend/app/services/gemini_service.py` | 125 | 41 | 67% |
+| `backend/app/routers/budgets.py` | 96 | 23 | 76% |
+| `backend/app/services/gemini_service.py` | 137 | 41 | 70% |
 
 ### Backend Test Files
 
@@ -61,7 +61,7 @@ Command executed:
 | `tests/test_analytics_and_ml.py` | 1 | Sparse-data fallback, Ridge+EWMA forecast bounds, anomaly detection & persistent dismissal, Demo Mode load/clear |
 | `tests/test_budgets_savings_reports.py` | 1 | Budget alert exceeded calculation, savings goal contribution/completion, all 5 report previews, formula-safe CSV, PDF bytes |
 | `tests/test_assistant.py` | 1 | Local analytics DB-grounded replies, history persistence, clear history, AI opt-out toggle |
-| `tests/test_security_and_gemini.py` | 7 | Prod `SECRET_KEY` check, expired/tampered JWT, security headers, rate limiter, cross-user budgets/imports/rules/reports + pending file cleanup, PDF XML escaping & whitespace CSV injection, Gemini error classification/mocked `gemini-3.5-flash-lite` config/PII-free context |
+| `tests/test_security_and_gemini.py` | 8 | Prod `SECRET_KEY` check, expired/tampered JWT, security headers, rate limiter, cross-user budgets/imports/rules/reports + pending file cleanup, PDF XML escaping & whitespace CSV injection, Gemini error classification/mocked `gemini-3.5-flash-lite` config/PII-free context, AI response validation (`_validate_ai_response`), isolated `data/reset` pending cleanup, budget invalid-month `422` & CRUD |
 
 ## Frontend Checks (`npm ci`, `npm test`, `npm run build` on Node v22.24.0 LTS)
 
@@ -71,7 +71,7 @@ Commands executed inside `frontend/` with Node `v22.24.0` LTS (`npm 10.9.9`, **z
 |---|---|---|
 | `npm ci` | **PASSED** | `added 200 packages, audited 207 packages`, `0 vulnerabilities` |
 | `npm test` (`vitest run`) | **PASSED** | `Test Files 2 passed (2)`, `Tests 17 passed (17)` (11 in `api.test.ts`, 6 in `app.test.tsx`) |
-| `npm run build` (`tsc -b && vite build`) | **PASSED** | `0` TypeScript errors, route-level code splitting active (`index` main chunk `218.51 kB` / `70.45 kB` gzip; Recharts lazy-loaded `409.48 kB`) |
+| `npm run build` (`tsc -b && vite build`) | **PASSED** | `0` TypeScript errors, route-level code splitting active (`index` main chunk `218.53 kB` / `70.47 kB` gzip; Recharts lazy-loaded `409.48 kB`) |
 
 Covers currency/percent/date formatters, Landing Page + theme toggle, `ProtectedRoute` redirect to `/login`, Register client-side password/mismatch validation, Login HTTP 401 server error display, lazy-loaded route rendering under `<Suspense>`, non-JSON HTML & malformed JSON API rejection, FastAPI error formatting, HTTP 401 token clearing, and `Content-Disposition` filename safety (RFC 5987 UTF-8, POSIX/Windows traversal, escaped quotes, control chars, dot-only, reserved Windows names, missing/malformed headers).
 

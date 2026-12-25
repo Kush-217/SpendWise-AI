@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     # File upload limits
     max_upload_mb: int = 10
     max_csv_rows: int = 25000
+    pending_imports_dir: str = ""
 
     # Rate limits (requests per minute per client IP)
     rate_limit_auth_per_min: int = 30
@@ -94,6 +95,12 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def pending_dir_path(self) -> Path:
+        if self.pending_imports_dir and self.pending_imports_dir.strip():
+            return Path(self.pending_imports_dir.strip())
+        return DEFAULT_DATA_DIR / "pending_imports"
 
     @property
     def is_gemini_configured(self) -> bool:

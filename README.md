@@ -61,8 +61,8 @@ Open `http://localhost:5173`. Vite proxies `/api` requests automatically to the 
 
 Latest verified local results (2026-12-26):
 
-- **Backend (`pytest` + `pytest-cov`):** `33 passed`, `0 failed`, `0 skipped` (**89% coverage**, `2,430 / 2,725` statements)
-- **Frontend (`Vitest` on Node `v22.24.0` LTS):** `17 passed`, `0 failed` (zero `EBADENGINE` warnings; `npm ci` `0` vulnerabilities; route-level code splitting keeps main bundle at `218.51 kB` / `70.45 kB` gzip)
+- **Backend (`pytest` + `pytest-cov`):** `34 passed`, `0 failed`, `0 skipped` (**90% coverage**, `2,461 / 2,739` statements)
+- **Frontend (`Vitest` on Node `v22.24.0` LTS):** `17 passed`, `0 failed` (zero `EBADENGINE` warnings; `npm ci` `0` vulnerabilities; route-level code splitting keeps main bundle at `218.53 kB` / `70.47 kB` gzip)
 - **Database (`Alembic`):** Upgraded cleanly to `0001_initial_schema (head)` on an isolated temporary SQLite test DB
 - **Live Gemini API:** `BLOCKED` locally (`GEMINI_API_KEY` unset); defaults to `gemini-3.5-flash-lite` with mocked unit tests and deterministic local fallback
 - **CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs migrations + backend coverage (Python 3.12) and `npm ci` + `npm test` + `npm run build` (Node 22)
