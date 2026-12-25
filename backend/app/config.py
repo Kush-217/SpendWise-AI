@@ -32,9 +32,11 @@ class Settings(BaseSettings):
 
     # Security: if unset in development, generate a process-local random secret
     # (never embed a static hardcoded secret in source code).
-    secret_key: str = Field(default_factory=lambda: secrets.token_urlsafe(48))
+    # In production (APP_ENV=production), SECRET_KEY must be explicitly set (>= 32 chars).
+    secret_key: str = Field(default="")
     access_token_expire_minutes: int = 1440
     jwt_algorithm: str = "HS256"
+    trust_proxy_headers: bool = False
 
     # Database: SQLite by default for local dev; PostgreSQL URL supported directly
     database_url: str = Field(
@@ -54,8 +56,9 @@ class Settings(BaseSettings):
     rate_limit_api_per_min: int = 240
 
     # Google Gemini AI (optional)
+    # Note: gemini-2.5-flash was deprecated in late 2026 and auto-routes to gemini-3.5-flash-lite.
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
 
     # Default currency
     default_currency: str = "INR"
@@ -71,6 +74,17 @@ class Settings(BaseSettings):
             rel = value[len("sqlite:///./") :]
             return f"sqlite:///{(BACKEND_DIR / rel).as_posix()}"
         return value
+
+    def model_post_init(self, __context) -> None:
+        raw_secret = (self.secret_key or "").strip()
+        is_placeholder = "change-me" in raw_secret.lower()
+        if self.app_env.lower() == "production":
+            if not raw_secret or is_placeholder or len(raw_secret) < 32:
+                raise RuntimeError(
+                    "SECRET_KEY must be set to a strong random value (at least 32 characters) in production."
+                )
+        elif not raw_secret or is_placeholder:
+            object.__setattr__(self, "secret_key", secrets.token_urlsafe(48))
 
     @property
     def cors_origin_list(self) -> List[str]:

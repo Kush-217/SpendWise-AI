@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import List, Set
@@ -70,6 +71,19 @@ def _delete_pending_file(import_id: str) -> None:
             path.unlink()
     except Exception:
         pass
+
+
+def _cleanup_stale_pending_files(max_age_seconds: int = 86400) -> None:
+    """Remove abandoned pending CSV uploads older than max_age_seconds."""
+    if not PENDING_DIR.exists():
+        return
+    cutoff = time.time() - max_age_seconds
+    for f in PENDING_DIR.glob("*.csv"):
+        try:
+            if f.stat().st_mtime < cutoff:
+                f.unlink()
+        except OSError:
+            pass
 
 
 @router.post("/preview", response_model=ImportPreviewResponse)
@@ -156,6 +170,7 @@ async def upload_and_preview_csv(
     db.commit()
     db.refresh(record)
 
+    _cleanup_stale_pending_files()
     pending_path = _pending_file_path(record.id)
     pending_path.write_bytes(content)
 

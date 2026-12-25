@@ -65,6 +65,10 @@ Open `http://localhost:5173`. Vite proxies `/api` requests automatically to the 
 ## Documentation
 
 - [System Architecture](docs/ARCHITECTURE.md)
+- [Data Science & Algorithm Methodology](docs/DATA_SCIENCE_METHODOLOGY.md)
+- [Indian Bank CSV Compatibility Report](docs/CSV_COMPATIBILITY.md)
+- [Security Audit Report](docs/SECURITY_AUDIT.md)
+- [Testing Report](docs/TESTING_REPORT.md)
 - [Deployment Guide](docs/DEPLOYMENT.md)
 
 > **Privacy Note**: SpendWise AI never asks for internet banking passwords, OTPs, or direct bank logins. Demo data is only loaded when explicitly activated by the user and is clearly labelled and removable at any time.

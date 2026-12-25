@@ -36,6 +36,7 @@ from app.security import (
 )
 from app.services.categorizer import ensure_default_categories
 from app.services.seed_service import clear_demo_data_for_user, load_demo_data_for_user
+from app.routers.imports import _delete_pending_file
 
 router = APIRouter(prefix="/auth", tags=["Authentication & Account"])
 
@@ -159,9 +160,19 @@ def clear_demo(current_user: User = Depends(get_current_user), db: Session = Dep
     return {"message": "Demo data removed.", **result}
 
 
+def _cleanup_user_pending_files(db: Session, user_id: str) -> None:
+    pending_ids = [
+        row[0]
+        for row in db.query(ImportHistory.id).filter(ImportHistory.user_id == user_id).all()
+    ]
+    for imp_id in pending_ids:
+        _delete_pending_file(imp_id)
+
+
 @router.post("/data/reset")
 def reset_financial_data(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Delete all financial records for the current user while keeping the account."""
+    _cleanup_user_pending_files(db, current_user.id)
     db.query(Transaction).filter(Transaction.user_id == current_user.id).delete()
     db.query(Subscription).filter(Subscription.user_id == current_user.id).delete()
     db.query(Budget).filter(Budget.user_id == current_user.id).delete()
@@ -176,6 +187,7 @@ def reset_financial_data(current_user: User = Depends(get_current_user), db: Ses
 
 @router.delete("/account")
 def delete_account(current_user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    _cleanup_user_pending_files(db, current_user.id)
     db.delete(current_user)
     db.commit()
     return {"message": "Account and all associated data have been deleted."}

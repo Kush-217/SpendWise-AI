@@ -7,6 +7,7 @@ import csv
 import io
 from datetime import date
 from typing import Any, Dict, List, Optional
+from xml.sax.saxutils import escape as xml_escape
 
 from sqlalchemy.orm import Session
 
@@ -16,9 +17,10 @@ from app.services.analytics_engine import build_dashboard_summary, month_bounds
 
 
 def _csv_safe(value: Any) -> str:
-    """Prevent CSV formula injection in spreadsheet tools."""
+    """Prevent CSV formula injection in spreadsheet tools (including leading whitespace)."""
     text = "" if value is None else str(value)
-    if text and text[0] in ("=", "+", "-", "@", "\t", "\r"):
+    stripped = text.lstrip(" \t\r\n")
+    if text and (text[0] in ("=", "+", "-", "@", "\t", "\r") or (stripped and stripped[0] in ("=", "+", "-", "@"))):
         return "'" + text
     return text
 
@@ -322,8 +324,8 @@ def export_report_pdf(report: Dict[str, Any], currency: str = "INR", user_name: 
     banner = Table(
         [
             [Paragraph("SpendWise AI", sub_style)],
-            [Paragraph(report["title"], title_style)],
-            [Paragraph(f"Period: {report['period_label']}" + (f"  |  Prepared for: {user_name}" if user_name else ""), sub_style)],
+            [Paragraph(xml_escape(str(report["title"])), title_style)],
+            [Paragraph(xml_escape(f"Period: {report['period_label']}" + (f"  |  Prepared for: {user_name}" if user_name else "")), sub_style)],
         ],
         colWidths=[doc.width],
     )

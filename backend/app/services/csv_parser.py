@@ -57,26 +57,51 @@ FOOTER_MARKERS = (
     "total deposit",
     "grand total",
     "end of statement",
-    "page ",
     "***",
+)
+
+# Summary/balance descriptions that must never be imported even when a date is present
+NON_TRANSACTION_BALANCE_RE = re.compile(
+    r"^\s*(?:opening\s+balance|closing\s+balance|balance\s+(?:b/f|c/f|brought\s+forward|carried\s+forward)"
+    r"|b/f(?:\s+balance)?|c/f(?:\s+balance)?|brought\s+forward|carried\s+forward"
+    r"|total\s+debits?|total\s+credits?|total\s+withdrawals?|total\s+deposits?"
+    r"|grand\s+total|statement\s+summary|end\s+of\s+statement)\b",
+    flags=re.IGNORECASE,
 )
 
 
 def decode_csv_bytes(content: bytes) -> str:
-    """Safely decode CSV bytes across UTF-8 BOM, UTF-8, Windows-1252, and Latin-1."""
+    """Safely decode CSV bytes across UTF-8 BOM, UTF-8, Windows-1252, and Latin-1.
+
+    Rejects binary payloads (null bytes or excessive control characters).
+    """
     if not content:
         raise ValueError("Uploaded file is empty.")
+    if b"\x00" in content[:8192]:
+        raise ValueError("Uploaded file appears to be binary rather than a text CSV statement.")
     try:
-        return content.decode("utf-8-sig")
+        text = content.decode("utf-8-sig")
     except UnicodeDecodeError:
         detected = from_bytes(content).best()
         if detected is not None:
-            return str(detected)
-        return content.decode("latin-1", errors="replace")
+            text = str(detected)
+        else:
+            text = content.decode("latin-1", errors="replace")
+
+    sample = text[:4096]
+    if sample:
+        ctrl_count = sum(1 for ch in sample if ord(ch) < 32 and ch not in ("\t", "\r", "\n"))
+        if ctrl_count / len(sample) > 0.05:
+            raise ValueError("Uploaded file contains unexpected binary control characters.")
+    return text
 
 
 def _normalize_header(header: str) -> str:
-    cleaned = re.sub(r"\s+", " ", (header or "").replace("\ufeff", "")).strip().lower()
+    cleaned = (header or "").replace("\ufeff", "").strip().lower()
+    cleaned = re.sub(r"\s*/\s*", "/", cleaned)
+    cleaned = re.sub(r"\(\s+", "(", cleaned)
+    cleaned = re.sub(r"\s+\)", ")", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
     return cleaned
 
 
@@ -388,15 +413,25 @@ def process_csv_rows(
         raw_bal = _get_cell(row_dict, mapping.balance)
         raw_type = _get_cell(row_dict, mapping.type).lower()
 
-        # Skip obvious footer/summary lines but still record them transparently in errors
+        # Skip obvious footer/summary/opening/closing balance lines explicitly
         joined_low = " ".join(cells).lower()
-        if any(marker in joined_low for marker in FOOTER_MARKERS) and not raw_date:
+        is_footer_row = (
+            (any(marker in joined_low for marker in FOOTER_MARKERS) or bool(re.search(r"\bpage\s+\d+\b", joined_low)))
+            and not raw_date
+        )
+        is_balance_summary = bool(raw_desc and NON_TRANSACTION_BALANCE_RE.search(raw_desc))
+        if is_footer_row or is_balance_summary:
             error_count += 1
-            msg = "Summary/footer row skipped."
+            msg = (
+                "Opening/closing balance summary row skipped (not imported as a transaction)."
+                if is_balance_summary
+                else "Summary/footer row skipped."
+            )
             errors.append({"row_number": row_number, "error": msg, "raw": raw_desc[:120] or joined_low[:120]})
             preview_rows.append(
                 ImportPreviewRow(
                     row_number=row_number,
+                    txn_date=raw_date or None,
                     raw_description=raw_desc or joined_low[:120],
                     clean_description="",
                     merchant="",
@@ -437,9 +472,10 @@ def process_csv_rows(
                 if dir_hint:
                     txn_type = dir_hint
                 elif raw_type:
-                    if raw_type.startswith(("cr", "credit", "dep", "in")):
+                    rt = raw_type.strip().rstrip(".")
+                    if rt in ("c", "cr", "credit", "dep", "deposit", "in") or rt.startswith(("credit", "deposit")):
                         txn_type = "credit"
-                    elif raw_type.startswith(("dr", "debit", "wdl", "with", "out")):
+                    elif rt in ("d", "dr", "debit", "wdl", "withdrawal", "out") or rt.startswith(("debit", "withdraw")):
                         txn_type = "debit"
                 if txn_type is None:
                     txn_type = "debit" if amt_val < 0 else "credit"
@@ -448,7 +484,9 @@ def process_csv_rows(
             if amount_dec is None or amount_dec <= 0 or txn_type is None:
                 raise ValueError("Could not determine a non-zero debit or credit amount.")
 
-            balance_dec, _ = parse_amount(raw_bal) if raw_bal else (None, None)
+            balance_dec, bal_hint = parse_amount(raw_bal) if raw_bal else (None, None)
+            if balance_dec is not None and bal_hint == "debit" and balance_dec > 0:
+                balance_dec = -balance_dec
             amount_f = float(round(amount_dec, 2))
             balance_f = float(round(balance_dec, 2)) if balance_dec is not None else None
 

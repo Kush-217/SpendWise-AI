@@ -140,13 +140,13 @@ CSV_COLUMN_ALIASES: Dict[str, List[str]] = {
         "transaction particulars", "memo", "merchant", "narrative", "name",
     ],
     "debit": [
-        "withdrawal amt.", "withdrawal amt", "withdrawal amount", "debit",
-        "debit amount", "dr", "dr amount", "dr.", "withdrawals", "money out",
+        "withdrawal amt.", "withdrawal amt", "withdrawal amount", "withdrawal amount (inr)",
+        "debit", "debit amount", "dr", "dr amount", "dr.", "withdrawals", "money out",
         "paid out", "expense", "debit (inr)", "withdrawal (inr)",
     ],
     "credit": [
-        "deposit amt.", "deposit amt", "deposit amount", "credit",
-        "credit amount", "cr", "cr amount", "cr.", "deposits", "money in",
+        "deposit amt.", "deposit amt", "deposit amount", "deposit amount (inr)",
+        "credit", "credit amount", "cr", "cr amount", "cr.", "deposits", "money in",
         "paid in", "income", "credit (inr)", "deposit (inr)",
     ],
     "amount": [
@@ -154,18 +154,18 @@ CSV_COLUMN_ALIASES: Dict[str, List[str]] = {
         "net amount", "value", "total", "inr amount",
     ],
     "type": [
-        "type", "dr/cr", "cr/dr", "transaction type", "txn type", "direction",
-        "debit/credit", "indicator",
+        "type", "dr/cr", "cr/dr", "dr / cr", "cr / dr", "transaction type",
+        "txn type", "direction", "debit/credit", "indicator",
     ],
     "balance": [
         "closing balance", "balance", "running balance", "bal", "available balance",
         "balance (inr)", "closing bal", "ledger balance",
     ],
     "reference": [
-        "chq./ref.no.", "chq./ref.no", "ref no", "ref no.", "reference",
-        "reference number", "reference no", "utr", "utr number", "cheque no",
-        "cheque number", "chq no", "tran id", "transaction id", "txn id",
-        "ref/cheque no", "chq/ref number",
+        "chq./ref.no.", "chq./ref.no", "ref no", "ref no.", "ref no./cheque no.",
+        "chq / ref no", "chq/ref no", "reference", "reference number", "reference no",
+        "utr", "utr number", "cheque no", "cheque number", "chq no", "chqno",
+        "tran id", "transaction id", "txn id", "ref/cheque no", "chq/ref number",
     ],
 }
 

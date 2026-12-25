@@ -11,7 +11,8 @@ Copy `.env.example` to `.env` and configure:
 | `DATABASE_URL` | Managed PostgreSQL URI (`postgresql+psycopg://user:pass@host:5432/spendwise`) |
 | `CORS_ORIGINS` | Exact frontend origin(s), e.g. `https://spendwise.yourdomain.com` |
 | `GEMINI_API_KEY` | Optional — server-side Google Gemini API key |
-| `GEMINI_MODEL` | `gemini-2.5-flash` (or another supported Gemini model) |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` (`gemini-2.5-flash` was deprecated in late 2026) |
+| `TRUST_PROXY_HEADERS` | `true` only behind a trusted reverse proxy (Nginx/Render/Railway); default `false` |
 | `VITE_API_BASE_URL` | Build-time frontend variable pointing to `https://api.yourdomain.com/api/v1` |
 
 ## 2. Database Migration (PostgreSQL)
