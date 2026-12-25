@@ -7,7 +7,7 @@ from datetime import date
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import asc, desc, or_
+from sqlalchemy import asc, case, desc, func, or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -24,6 +24,7 @@ from app.schemas import (
 )
 from app.security import get_current_user
 from app.services.categorizer import (
+    CategorizationEngine,
     categorize_transaction,
     ensure_default_categories,
     learn_rule_from_correction,
@@ -159,10 +160,15 @@ def list_transactions(
     if only_anomalies:
         q = q.filter(Transaction.is_anomaly.is_(True), Transaction.anomaly_dismissed.is_(False))
 
-    all_matching = q.all()
-    total = len(all_matching)
-    total_debits = round(sum(float(t.amount) for t in all_matching if t.txn_type == "debit"), 2)
-    total_credits = round(sum(float(t.amount) for t in all_matching if t.txn_type == "credit"), 2)
+    # SQL-level aggregation avoids loading all matching rows into Python memory
+    agg = q.with_entities(
+        func.count(Transaction.id),
+        func.coalesce(func.sum(case((Transaction.txn_type == "debit", Transaction.amount), else_=0)), 0),
+        func.coalesce(func.sum(case((Transaction.txn_type == "credit", Transaction.amount), else_=0)), 0),
+    ).first()
+    total = int(agg[0] or 0)
+    total_debits = round(float(agg[1] or 0), 2)
+    total_credits = round(float(agg[2] or 0), 2)
 
     sort_col = getattr(Transaction, sort_by)
     order_expr = desc(sort_col) if sort_dir == "desc" else asc(sort_col)
@@ -323,9 +329,13 @@ def auto_recategorize_uncategorized(
     else:
         q = q.filter(Transaction.category_source != "user")
 
+    # Instantiate engine once per request instead of reloading rules/ML per row (fixes N+1)
+    engine = CategorizationEngine.for_user(db, current_user.id, enable_ml=True)
     updated = 0
     for t in q.all():
-        cat, src, conf = categorize_transaction(db, current_user.id, t.merchant, t.clean_description, t.txn_type)
+        cat, src, conf, matched_rule = engine.categorize(t.merchant, t.clean_description, t.txn_type)
+        if matched_rule is not None:
+            matched_rule.match_count = (matched_rule.match_count or 0) + 1
         if cat != t.category or src != t.category_source:
             t.category = cat
             t.category_source = src

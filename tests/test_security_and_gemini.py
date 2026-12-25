@@ -165,6 +165,29 @@ def test_gemini_error_classification_and_sanitized_context_and_fallback(client):
                 assert model_fb == "analytics-fallback"
                 assert "fake-unit-test-key" not in reply_fb
                 assert "429" in reply_fb
+
+            # Verify emails, UPI VPAs, PAN-like tokens, and budget notes never reach Gemini prompt
+            client.put(
+                "/api/v1/budgets",
+                headers=headers,
+                json={"month": "2026-11", "category": "TOTAL", "limit_amount": 50000, "notes": "SECRET_BUDGET_NOTE"},
+            )
+            fake_client.models.generate_content.side_effect = None
+            fake_client.models.generate_content.return_value = SimpleNamespace(text="Checked safely.")
+            with patch("google.genai.Client", return_value=fake_client):
+                generate_assistant_reply(
+                    db,
+                    user,
+                    "Check rahul@okaxis email test@example.com PAN ABCDE1234F phone 9876543210",
+                )
+                outbound_prompt = fake_client.models.generate_content.call_args.kwargs["contents"]
+                assert "SECRET_BUDGET_NOTE" not in outbound_prompt
+                assert "rahul@okaxis" not in outbound_prompt
+                assert "test@example.com" not in outbound_prompt
+                assert "ABCDE1234F" not in outbound_prompt
+                assert "9876543210" not in outbound_prompt
+                assert "[REDACTED_ID]" in outbound_prompt
+                assert "[REDACTED]" in outbound_prompt
     finally:
         db.close()
         get_settings.cache_clear()

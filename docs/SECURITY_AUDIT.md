@@ -16,7 +16,30 @@
 | SEC-05 | **Medium** | CSV Export | `_csv_safe` checked only `text[0]`, allowing leading-whitespace bypass (`"  =CMD\|..."`) for spreadsheet formula injection. | Checks both `text[0]` and `text.lstrip(" \t\r\n")[0]`. | `test_pdf_xml_escaping_and_csv_leading_whitespace_formula_neutralization` PASS |
 | SEC-06 | **Medium** | Rate Limiting / DoS | `SlidingWindowRateLimiter._buckets` grew unbounded over time with unique client IPs, and `get_client_ip` blindly trusted `X-Forwarded-For`. | Added stale-bucket pruning when `>4096` keys exist, and gated `X-Forwarded-For` behind `TRUST_PROXY_HEADERS=false` default. | `test_rate_limiter_blocks_excess_and_prunes_stale` PASS |
 | SEC-07 | **Low** | HTTP Headers | API responses lacked `Content-Security-Policy` and production `Strict-Transport-Security`. | Added `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on API routes (preserving dev `/api/docs`) and HSTS when `APP_ENV=production`. | `test_security_headers_present` PASS |
-| SEC-08 | **Low** | Gemini AI Privacy | Verbose error exceptions or long chat turns risk accidental exposure if mishandled. | Added `_classify_gemini_error` returning sanitized user-safe diagnostics, capped history snippet to 300 chars, verified zero PII/reference IDs/keys in context or fallback replies. | `test_gemini_error_classification_and_sanitized_context_and_fallback` PASS |
+| SEC-08 | **Low** | Gemini AI Privacy | Verbose error exceptions, long chat turns, or phone/account digit runs in merchant names risk accidental exposure if sent externally. | Added `_classify_gemini_error` returning sanitized user-safe diagnostics, capped history snippet to 300 chars, added `_redact_numeric_ids` masking 6+ digit runs in merchant/subscription names, and verified zero PII/reference IDs/keys in context or fallback replies. | `test_gemini_error_classification_and_sanitized_context_and_fallback`, `test_gemini_merchant_digit_redaction` PASS |
+| SEC-09 | **Medium** | Import Concurrency | Two concurrent `POST /imports/{id}/confirm` calls could race past status checks and double-import duplicate transactions. | Added atomic SQL `UPDATE ... WHERE status='pending'` claim (`409 Conflict` on duplicate claim) plus per-user `threading.Lock` and rollback restoration on failure. | `test_concurrent_confirm_prevents_double_import` PASS |
+
+### Exact Fields Shared with Google Gemini API (When `GEMINI_API_KEY` Is Set)
+
+Only the JSON returned by `build_sanitized_financial_context` is sent externally:
+- `currency`, `active_month`
+- `summary` (aggregated totals, counts, rates, demo flag)
+- `comparison` (prior-period aggregated totals & `%` deltas)
+- `top_categories`, `expense_breakdown` (category name, total, count, `%`, color)
+- `budgets` (month, category, limit, spent, remaining, `%`, projected, alert level — `notes` omitted)
+- `forecast` (target month, predicted spend, bounds, confidence label, method, months analyzed)
+- `active_subscriptions` (`name` with emails/UPI VPAs, PAN-like tokens, and 6+ digit runs masked, amount, frequency, annual cost, origin, confirmed flag, next date)
+- `biggest_transactions` (up to 8 debits: date, `merchant` with emails/UPI VPAs, PAN-like tokens, and 6+ digit runs masked, category, amount)
+- Up to 6 recent chat messages (each redacted and truncated to 300 chars) + redacted current user question.
+
+**Never sent to Gemini:** `email`, `full_name`, `phone`, `password_hash`, `raw_description`, `reference_no`, transaction/budget/subscription `notes`, `balance_after`, `GEMINI_API_KEY`, or JWT tokens.
+
+### Frontend Security Assessment
+
+- **XSS**: React escapes rendered JSX by default; zero `dangerouslySetInnerHTML`, `innerHTML`, or `eval` usage exists in `frontend/src/`. `AssistantPage.tsx` uses a custom React element renderer for bold/code/italics.
+- **API Response Validation**: `api.ts` checks `Content-Type` includes `application/json` before parsing and sanitizes download filenames from `Content-Disposition`.
+- **JWT Storage Tradeoff**: Access tokens are stored in `localStorage` (`spendwise_access_token`) for SPA simplicity; any XSS vulnerability would expose the token. Migrating to `HttpOnly; Secure; SameSite=Strict` cookies with CSRF protection is recommended before high-sensitivity public deployment.
+- **Protected Routes**: `ProtectedRoute.tsx` redirects unauthenticated visitors to `/login`; server-side `get_current_user` remains the real authorization boundary on every private endpoint.
 
 ## Controls Verified Across Audit Categories
 

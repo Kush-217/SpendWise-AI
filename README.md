@@ -9,7 +9,7 @@ An AI-powered personal finance, bank statement CSV import, subscription detectio
 - **Automatic Categorization**: 14 categories combining custom/learned user rules, curated Indian & global merchant keywords, and optional per-user TF-IDF + MultinomialNB classification.
 - **Smart Subscription Detection**: Fuzzy merchant clustering + interval analysis (weekly/monthly/quarterly/yearly) with confidence scores, upcoming payment windows, and clear distinction between auto-detected and confirmed items (never auto-cancels real subscriptions).
 - **Data Science & ML**: Ridge Regression + EWMA spending forecasts with uncertainty bands (with graceful fallbacks when history is limited), plus Modified Z-Score & Isolation Forest anomaly detection with dismissible explanations.
-- **AI Financial Assistant**: Context-aware Google Gemini integration using strictly anonymized aggregated database summaries, paired with a deterministic local analytics engine whenever `GEMINI_API_KEY` is unconfigured or unavailable.
+- **AI Financial Assistant**: Optional Google Gemini integration (`gemini-3.5-flash-lite`) paired with a deterministic local analytics engine whenever `GEMINI_API_KEY` is unconfigured or unavailable. When Gemini is enabled, the backend sends aggregated monthly/category/budget/forecast metrics plus up to 20 active subscriptions, 8 largest debits (date, category, amount, and redacted merchant name), and up to 6 recent chat snippets with emails/UPI IDs, PAN-like tokens, and 6+ digit numeric runs masked — never emails, names, phone numbers, raw bank narrations, reference IDs, budget notes, or credentials.
 - **Financial Reports**: Monthly, annual, category-wise, subscription, and income-vs-expense previews with formula-safe CSV and branded PDF exports.
 - **Security**: Bcrypt hashing (SHA-256 pre-hash), HS256 JWT authentication, strict per-user data isolation, rate limiting, security headers, and upload hardening.
 
@@ -17,11 +17,12 @@ An AI-powered personal finance, bank statement CSV import, subscription detectio
 
 ```text
 SpendWise-AI/
+├── .github/       # GitHub Actions CI workflow (backend tests/migrations + frontend tests/build)
 ├── backend/       # FastAPI API, SQLAlchemy models, Alembic migrations, ML & Gemini services
-├── frontend/      # React + TypeScript + Vite + Tailwind CSS v4 + Recharts
-├── tests/         # Pytest end-to-end API & service test suite
-├── docs/          # ARCHITECTURE.md and DEPLOYMENT.md
-├── .env.example   # Environment variable template
+├── frontend/      # React + TypeScript + Vite + Tailwind CSS v4 + Recharts + Vitest
+├── tests/         # Pytest suite + synthetic Indian bank CSV fixtures (tests/fixtures/csv/)
+├── docs/          # Audit, architecture, data science, CSV, security, testing & deploy docs
+├── .env.example   # Environment variable template (placeholders only)
 └── .gitignore
 ```
 
@@ -56,14 +57,30 @@ npm run dev
 
 Open `http://localhost:5173`. Vite proxies `/api` requests automatically to the FastAPI backend.
 
-## Running Tests
+## Running Tests & CI
+
+Latest verified local results (2026-12-26):
+
+- **Backend (`pytest` + `pytest-cov`):** `33 passed`, `0 failed`, `0 skipped` (**89% coverage**, `2,430 / 2,725` statements)
+- **Frontend (`Vitest` on Node `v22.24.0` LTS):** `17 passed`, `0 failed` (zero `EBADENGINE` warnings; `npm ci` `0` vulnerabilities; route-level code splitting keeps main bundle at `218.51 kB` / `70.45 kB` gzip)
+- **Database (`Alembic`):** Upgraded cleanly to `0001_initial_schema (head)` on an isolated temporary SQLite test DB
+- **Live Gemini API:** `BLOCKED` locally (`GEMINI_API_KEY` unset); defaults to `gemini-3.5-flash-lite` with mocked unit tests and deterministic local fallback
+- **CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs migrations + backend coverage (Python 3.12) and `npm ci` + `npm test` + `npm run build` (Node 22)
 
 ```powershell
-.\backend\.venv\Scripts\python.exe -m pytest tests -v
+# Backend tests with coverage
+.\backend\.venv\Scripts\python.exe -m pytest -v --cov=app --cov-report=term-missing
+
+# Frontend clean install, tests, and production build
+cd frontend
+npm ci
+npm test
+npm run build
 ```
 
 ## Documentation
 
+- [Initial Project Audit](docs/INITIAL_AUDIT.md)
 - [System Architecture](docs/ARCHITECTURE.md)
 - [Data Science & Algorithm Methodology](docs/DATA_SCIENCE_METHODOLOGY.md)
 - [Indian Bank CSV Compatibility Report](docs/CSV_COMPATIBILITY.md)

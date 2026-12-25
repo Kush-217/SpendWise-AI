@@ -5,11 +5,14 @@ from __future__ import annotations
 import json
 import re
 import time
+from collections import defaultdict
 from datetime import date, datetime, timezone
 from pathlib import Path
-from typing import List, Set
+from threading import Lock
+from typing import Dict, List, Set
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from sqlalchemy import update
 from sqlalchemy.orm import Session
 
 from app.config import DEFAULT_DATA_DIR, get_settings
@@ -38,6 +41,15 @@ from app.services.subscription_detector import detect_subscriptions_for_user
 router = APIRouter(prefix="/imports", tags=["CSV Import"])
 
 PENDING_DIR = DEFAULT_DATA_DIR / "pending_imports"
+
+# Per-user in-process lock prevents concurrent CSV confirms from racing duplicate checks
+_USER_IMPORT_LOCKS_GUARD = Lock()
+_USER_IMPORT_LOCKS: Dict[str, Lock] = defaultdict(Lock)
+
+
+def _get_user_import_lock(user_id: str) -> Lock:
+    with _USER_IMPORT_LOCKS_GUARD:
+        return _USER_IMPORT_LOCKS[user_id]
 
 
 def _pending_file_path(import_id: str) -> Path:
@@ -250,80 +262,114 @@ def confirm_csv_import(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    # Atomic conditional state transition prevents double-importing the same session concurrently
+    claim = db.execute(
+        update(ImportHistory)
+        .where(
+            ImportHistory.id == import_id,
+            ImportHistory.user_id == current_user.id,
+            ImportHistory.status == "pending",
+        )
+        .values(status="processing")
+    )
+    if claim.rowcount != 1:
+        db.rollback()
+        existing = (
+            db.query(ImportHistory)
+            .filter(ImportHistory.id == import_id, ImportHistory.user_id == current_user.id)
+            .first()
+        )
+        if not existing:
+            raise HTTPException(status_code=404, detail="Pending import session not found.")
+        raise HTTPException(status_code=409, detail=f"Import session is already '{existing.status}'.")
+    db.commit()
+
     record = (
         db.query(ImportHistory)
         .filter(ImportHistory.id == import_id, ImportHistory.user_id == current_user.id)
         .first()
     )
-    if not record or record.status != "pending":
-        raise HTTPException(status_code=404, detail="Pending import session not found.")
 
     pending_path = _pending_file_path(record.id)
     if not pending_path.exists():
+        record.status = "failed"
+        db.commit()
         raise HTTPException(status_code=410, detail="Uploaded CSV file is no longer available. Please re-upload.")
 
-    mapping = payload.mapping or ColumnMapping.model_validate_json(record.column_mapping_json or "{}")
-    settings = get_settings()
-    headers, data_rows = parse_csv_table(pending_path.read_bytes(), max_rows=settings.max_csv_rows)
-    categorizer = CategorizationEngine.for_user(db, current_user.id)
-    fps = _existing_fingerprints(db, current_user.id) if payload.skip_duplicates else set()
+    user_lock = _get_user_import_lock(current_user.id)
+    with user_lock:
+        try:
+            mapping = payload.mapping or ColumnMapping.model_validate_json(record.column_mapping_json or "{}")
+            settings = get_settings()
+            headers, data_rows = parse_csv_table(pending_path.read_bytes(), max_rows=settings.max_csv_rows)
+            categorizer = CategorizationEngine.for_user(db, current_user.id)
+            fps = _existing_fingerprints(db, current_user.id) if payload.skip_duplicates else set()
 
-    try:
-        rows, errors, _valid_count, dup_count, err_count = process_csv_rows(
-            headers, data_rows, mapping, fps, categorizer
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-
-    imported_count = 0
-    for row in rows:
-        if row.status == "error":
-            continue
-        if row.status == "duplicate" and payload.skip_duplicates:
-            continue
-        if not row.txn_date or row.amount is None or not row.txn_type:
-            continue
-
-        txn_dt = date.fromisoformat(row.txn_date)
-        cat, cat_src, cat_conf, matched_rule = categorizer.categorize(
-            row.merchant, row.clean_description, row.txn_type
-        )
-        if matched_rule is not None:
-            matched_rule.match_count = (matched_rule.match_count or 0) + 1
-
-        fp = compute_fingerprint(
-            txn_dt, row.amount, row.txn_type, row.merchant, row.reference_no, row.raw_description
-        )
-        db.add(
-            Transaction(
-                user_id=current_user.id,
-                import_id=record.id,
-                txn_date=txn_dt,
-                raw_description=row.raw_description,
-                clean_description=row.clean_description,
-                merchant=row.merchant,
-                amount=row.amount,
-                txn_type=row.txn_type,
-                balance_after=row.balance_after,
-                reference_no=row.reference_no,
-                category=cat,
-                category_source=cat_src,
-                category_confidence=cat_conf,
-                is_demo=False,
-                fingerprint=fp,
+            rows, errors, _valid_count, dup_count, err_count = process_csv_rows(
+                headers, data_rows, mapping, fps, categorizer
             )
-        )
-        imported_count += 1
+        except ValueError as exc:
+            record.status = "pending"
+            db.commit()
+            raise HTTPException(status_code=400, detail=str(exc))
 
-    record.status = "completed"
-    record.bank_label = payload.bank_label or record.bank_label
-    record.column_mapping_json = mapping.model_dump_json()
-    record.imported_count = imported_count
-    record.duplicate_count = dup_count
-    record.error_count = err_count
-    record.errors_json = json.dumps(errors[:100])
-    record.completed_at = datetime.now(timezone.utc)
-    db.commit()
+        try:
+            imported_count = 0
+            for row in rows:
+                if row.status == "error":
+                    continue
+                if row.status == "duplicate" and payload.skip_duplicates:
+                    continue
+                if not row.txn_date or row.amount is None or not row.txn_type:
+                    continue
+
+                txn_dt = date.fromisoformat(row.txn_date)
+                cat, cat_src, cat_conf, matched_rule = categorizer.categorize(
+                    row.merchant, row.clean_description, row.txn_type
+                )
+                if matched_rule is not None:
+                    matched_rule.match_count = (matched_rule.match_count or 0) + 1
+
+                fp = compute_fingerprint(
+                    txn_dt, row.amount, row.txn_type, row.merchant, row.reference_no, row.raw_description
+                )
+                db.add(
+                    Transaction(
+                        user_id=current_user.id,
+                        import_id=record.id,
+                        txn_date=txn_dt,
+                        raw_description=row.raw_description,
+                        clean_description=row.clean_description,
+                        merchant=row.merchant,
+                        amount=row.amount,
+                        txn_type=row.txn_type,
+                        balance_after=row.balance_after,
+                        reference_no=row.reference_no,
+                        category=cat,
+                        category_source=cat_src,
+                        category_confidence=cat_conf,
+                        is_demo=False,
+                        fingerprint=fp,
+                    )
+                )
+                imported_count += 1
+
+            record.status = "completed"
+            record.bank_label = payload.bank_label or record.bank_label
+            record.column_mapping_json = mapping.model_dump_json()
+            record.imported_count = imported_count
+            record.duplicate_count = dup_count
+            record.error_count = err_count
+            record.errors_json = json.dumps(errors[:100])
+            record.completed_at = datetime.now(timezone.utc)
+            db.commit()
+        except Exception:
+            db.rollback()
+            record_retry = db.query(ImportHistory).filter(ImportHistory.id == import_id).first()
+            if record_retry:
+                record_retry.status = "pending"
+                db.commit()
+            raise
 
     _delete_pending_file(record.id)
 

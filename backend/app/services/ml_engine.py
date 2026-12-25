@@ -107,18 +107,26 @@ def predict_next_month_spending(db: Session, user_id: str) -> Dict[str, Any]:
     try:
         from sklearn.linear_model import Ridge
 
-        x = np.arange(n, dtype=float).reshape(-1, 1)
+        # Use true calendar month indices so missing months are NOT compressed together
+        month_ordinals = np.array(
+            [int(m[:4]) * 12 + int(m[5:7]) for m in months],
+            dtype=float,
+        )
+        x = (month_ordinals - month_ordinals[0]).reshape(-1, 1)
+        next_x = float(month_ordinals[-1] - month_ordinals[0] + 1)
         model = Ridge(alpha=1.0)
         model.fit(x, values)
         fitted = model.predict(x)
         residuals = values - fitted
         resid_std = float(np.std(residuals, ddof=1)) if n > 2 else float(np.std(values))
 
-        ridge_pred = float(model.predict(np.array([[float(n)]]))[0])
+        ridge_pred = float(model.predict(np.array([[next_x]]))[0])
         ewma_pred = float(pd.Series(values).ewm(span=min(4, n), adjust=False).mean().iloc[-1])
 
-        # Blend trend regression with exponentially weighted level for stability
-        blended = max(0.0, 0.55 * ridge_pred + 0.45 * ewma_pred)
+        # Blend trend regression with exponentially weighted level and guard against runaway slopes
+        raw_blended = max(0.0, 0.55 * ridge_pred + 0.45 * ewma_pred)
+        max_reasonable = float(np.max(values)) * 2.5 if float(np.max(values)) > 0 else raw_blended
+        blended = min(raw_blended, max_reasonable)
         # 80% approximate interval (~1.28 sigma, floored at 8% of estimate)
         half_band = max(1.28 * resid_std, blended * 0.08)
 

@@ -31,6 +31,9 @@ htmlcov/
 *.sqlite3
 backend/data/
 backend/uploads/
+backend/exports/
+exports/
+*.csv.tmp
 tmp/
 
 # Node / Frontend

@@ -10,6 +10,7 @@ Design principles:
 
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Tuple
 
 from sqlalchemy.orm import Session
@@ -37,8 +38,28 @@ def _fmt_money(amount: float, currency: str) -> str:
     return f"{sym}{amount:,.2f}"
 
 
+def _redact_sensitive_text(label: str, max_len: int = 80) -> str:
+    """Mask emails/UPI VPAs, PAN-like tokens, and 6+ digit numeric runs before external AI calls."""
+    text = label or ""
+    text = re.sub(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+", "[REDACTED_ID]", text)
+    text = re.sub(r"\b[A-Z]{5}\d{4}[A-Z]\b", "[REDACTED_ID]", text)
+    text = re.sub(r"\d{6,}", "[REDACTED]", text)
+    return text[:max_len]
+
+
+def _redact_numeric_ids(label: str) -> str:
+    """Backward-compatible helper delegating to _redact_sensitive_text."""
+    return _redact_sensitive_text(label, max_len=80)
+
+
 def build_sanitized_financial_context(db: Session, user: User) -> Dict[str, Any]:
-    """Assemble strictly anonymized numeric summaries from the user's real DB data."""
+    """Assemble privacy-minimized financial context from stored DB records.
+
+    Includes aggregated monthly/category/budget/forecast metrics plus up to 20
+    active subscriptions and 8 largest debits (date, redacted merchant, category,
+    amount). Omits emails, names, phone numbers, raw bank narrations, reference
+    numbers, user notes, and credentials.
+    """
     start, end, active_month = resolve_default_period(db, user.id)
     dash = build_dashboard_summary(db, user.id, start_date=start, end_date=end, month=active_month)
     forecast = predict_next_month_spending(db, user.id)
@@ -72,7 +93,19 @@ def build_sanitized_financial_context(db: Session, user: User) -> Dict[str, Any]
         "comparison": dash["comparison"],
         "top_categories": dash["top_categories"],
         "expense_breakdown": dash["expense_breakdown"][:10],
-        "budgets": dash["budget_statuses"][:8],
+        "budgets": [
+            {
+                "month": b["month"],
+                "category": b["category"],
+                "limit_amount": b["limit_amount"],
+                "spent_amount": b["spent_amount"],
+                "remaining_amount": b["remaining_amount"],
+                "utilization_pct": b["utilization_pct"],
+                "projected_spend": b["projected_spend"],
+                "alert_level": b["alert_level"],
+            }
+            for b in dash["budget_statuses"][:8]
+        ],
         "forecast": {
             "target_month": forecast["target_month"],
             "predicted_spend": forecast["predicted_spend"],
@@ -84,7 +117,7 @@ def build_sanitized_financial_context(db: Session, user: User) -> Dict[str, Any]
         },
         "active_subscriptions": [
             {
-                "name": s.name,
+                "name": _redact_numeric_ids(s.name),
                 "amount": float(s.amount),
                 "frequency": s.frequency,
                 "annual_cost": float(s.annual_cost),
@@ -97,7 +130,7 @@ def build_sanitized_financial_context(db: Session, user: User) -> Dict[str, Any]
         "biggest_transactions": [
             {
                 "date": t.txn_date.isoformat(),
-                "merchant": t.merchant,
+                "merchant": _redact_numeric_ids(t.merchant),
                 "category": t.category,
                 "amount": float(t.amount),
             }
@@ -274,7 +307,7 @@ def generate_assistant_reply(
                 .all()
             )
             history_lines = [
-                f"{msg.role.upper()}: {msg.content[:300]}"
+                f"{msg.role.upper()}: {_redact_sensitive_text(msg.content, max_len=300)}"
                 for msg in reversed(recent_history)
             ]
 
@@ -289,10 +322,11 @@ def generate_assistant_reply(
             )
 
             # Always end the prompt with the user's question (required by Gemini 3.5 Flash-Lite)
+            safe_question = _redact_sensitive_text(question, max_len=1000)
             prompt = (
                 f"VERIFIED_FINANCIAL_CONTEXT_JSON:\n{json.dumps(ctx, indent=2)}\n\n"
                 + ("RECENT_CONVERSATION:\n" + "\n".join(history_lines) + "\n\n" if history_lines else "")
-                + f"USER_QUESTION: {question}"
+                + f"USER_QUESTION: {safe_question}"
             )
 
             # Omit custom temperature/top_p/top_k for Gemini 3.5 Flash-Lite (unsupported there)
